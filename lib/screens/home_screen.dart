@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:bookmark/components/upload_dialog.dart';
+import 'package:bookmark/components/gameplan_card.dart';
+import 'package:bookmark/models/calendar_event_model.dart';
+import 'package:bookmark/models/study_recommendation_model.dart';
 import 'package:bookmark/services/user_stats_service.dart';
 import 'package:bookmark/services/flashcard_service.dart';
 import 'package:bookmark/models/flashcard_model.dart';
+import 'package:bookmark/services/study_planner_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,6 +20,14 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final UserStatsService _statsService = UserStatsService();
   final FlashcardSetService _flashcardService = FlashcardSetService();
+  final StudyPlannerService _studyPlannerService = StudyPlannerService();
+  late Future<StudyPlanResult> _studyPlanFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _studyPlanFuture = _studyPlannerService.loadStudyPlan();
+  }
 
   void _showUploadDialog(BuildContext context, {bool customMode = false}) {
     showDialog(
@@ -26,6 +38,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String? get _userId => FirebaseAuth.instance.currentUser?.uid;
+
+  void _refreshStudyPlan() {
+    setState(() {
+      _studyPlanFuture = _studyPlannerService.loadStudyPlan();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -162,10 +180,25 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         ),
         const SizedBox(height: 32),
+        SizedBox(
+          height: 430,
+          child: FutureBuilder<StudyPlanResult>(
+            future: _studyPlanFuture,
+            builder: (context, snapshot) {
+              return _TodayPlanningRow(
+                snapshot: snapshot,
+                theme: theme,
+                colorScheme: colorScheme,
+                onRefresh: _refreshStudyPlan,
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 32),
 
         // Bottom Row: Recent Activity and Study Goals
         SizedBox(
-          height: 420,
+          height: 400,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -635,6 +668,317 @@ class _StatCard extends StatelessWidget {
 }
 
 // ============================================================================
+// TODAY PLANNING
+// ============================================================================
+
+class _TodayPlanningRow extends StatelessWidget {
+  final AsyncSnapshot<StudyPlanResult> snapshot;
+  final ThemeData theme;
+  final ColorScheme colorScheme;
+  final VoidCallback onRefresh;
+
+  const _TodayPlanningRow({
+    required this.snapshot,
+    required this.theme,
+    required this.colorScheme,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = theme.brightness == Brightness.dark;
+
+    if (snapshot.connectionState == ConnectionState.waiting) {
+      return Container(
+        decoration: BoxDecoration(
+          color: isDark ? colorScheme.surface : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outline.withAlpha(60)),
+        ),
+        child: Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: colorScheme.primary,
+          ),
+        ),
+      );
+    }
+
+    final data = snapshot.data;
+    if (data == null || !data.isConnected) {
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isDark ? colorScheme.surface : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outline.withAlpha(60)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    "Today's Gameplan",
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: onRefresh,
+                  tooltip: 'Refresh',
+                  visualDensity: VisualDensity.compact,
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedRefresh,
+                    size: 18,
+                    color: colorScheme.onSurface.withAlpha(140),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              data?.errorMessage?.isNotEmpty == true
+                  ? data!.errorMessage!
+                  : 'Connect your Schoology calendar in Settings to view today\'s gameplan and calendar.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurface.withAlpha(130),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final todayEvents = _eventsForToday(data.events);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: GameplanCard(events: data.events, onRefresh: onRefresh),
+        ),
+        const SizedBox(width: 20),
+        Expanded(
+          child: _TodayCalendarCard(
+            events: todayEvents,
+            theme: theme,
+            colorScheme: colorScheme,
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<CalendarEvent> _eventsForToday(List<CalendarEvent> events) {
+    final now = DateTime.now();
+    return events.where((event) {
+      return event.dtStart.year == now.year &&
+          event.dtStart.month == now.month &&
+          event.dtStart.day == now.day;
+    }).toList()..sort((a, b) => a.dtStart.compareTo(b.dtStart));
+  }
+}
+
+class _TodayCalendarCard extends StatelessWidget {
+  final List<CalendarEvent> events;
+  final ThemeData theme;
+  final ColorScheme colorScheme;
+
+  const _TodayCalendarCard({
+    required this.events,
+    required this.theme,
+    required this.colorScheme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark
+        ? colorScheme.outline.withAlpha(80)
+        : colorScheme.outline;
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? colorScheme.surface : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outline.withAlpha(60)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "Today's Calendar",
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  'Today',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${events.length} event${events.length == 1 ? '' : 's'}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface.withAlpha(102),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: events.isEmpty
+                ? Center(
+                    child: Text(
+                      'No events scheduled for today.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurface.withAlpha(110),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: events.length,
+                    itemBuilder: (context, index) {
+                      return _TodayCalendarAgendaItem(
+                        event: events[index],
+                        theme: theme,
+                        colorScheme: colorScheme,
+                        isDark: isDark,
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TodayCalendarAgendaItem extends StatelessWidget {
+  final CalendarEvent event;
+  final ThemeData theme;
+  final ColorScheme colorScheme;
+  final bool isDark;
+
+  const _TodayCalendarAgendaItem({
+    required this.event,
+    required this.theme,
+    required this.colorScheme,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor = event.isToday
+        ? colorScheme.primary
+        : colorScheme.onSurface.withAlpha(60);
+
+    final descriptionTrimmed = event.description.trim();
+    final showDescription =
+        descriptionTrimmed.isNotEmpty &&
+        descriptionTrimmed.toLowerCase() != event.summary.toLowerCase();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark
+              ? colorScheme.surface.withAlpha(220)
+              : colorScheme.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border(left: BorderSide(color: accentColor, width: 3)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 70,
+              child: Text(
+                event.isAllDay ? 'All day' : _formatTime(event.dtStart),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: accentColor,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    event.summary,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (showDescription) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      descriptionTrimmed,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurface.withAlpha(102),
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  if (event.location != null && event.location!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        HugeIcon(
+                          icon: HugeIcons.strokeRoundedLocation01,
+                          color: colorScheme.onSurface.withAlpha(80),
+                          size: 12,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            event.location!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurface.withAlpha(102),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatTime(DateTime date) {
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final suffix = date.hour >= 12 ? 'PM' : 'AM';
+    return '$hour:$minute $suffix';
+  }
+}
+
+// ============================================================================
 // RECENT ACTIVITY CARD
 // ============================================================================
 
@@ -965,4 +1309,3 @@ class _GoalProgress extends StatelessWidget {
     );
   }
 }
-

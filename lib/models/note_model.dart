@@ -1,11 +1,10 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart'; 
 
-/// Represents a study note generated from uploaded content
 class NoteModel {
   String? id;
   String title;
   String subject;
-  String notes; // Markdown-formatted content
+  String notes; 
   SourceType sourceType;
   DateTime createdAt;
   DateTime updatedAt;

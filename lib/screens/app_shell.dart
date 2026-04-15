@@ -5,7 +5,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:bookmark/theme/color_scheme.dart';
 
 import 'home_screen.dart';
+import 'gameplan_screen.dart';
 import 'library_screen.dart';
+import 'calendar_screen.dart';
 import 'settings_screen.dart';
 import 'chatbot_screen.dart';
 
@@ -25,29 +27,24 @@ class _AppShellState extends State<AppShell>
   late Animation<Offset> _slideAnimation;
 
   final List<_NavItem> _navItems = [
-    _NavItem(
-      icon: HugeIcons.strokeRoundedHome01,
-      label: 'Home',
-    ),
+    _NavItem(icon: HugeIcons.strokeRoundedHome01, label: 'Home'),
+    _NavItem(icon: HugeIcons.strokeRoundedTaskDone01, label: 'Gameplan'),
     _NavItem(
       icon: null, // Uses custom SVG
       label: 'Mark',
       isMark: true,
     ),
-    _NavItem(
-      icon: HugeIcons.strokeRoundedLibrary,
-      label: 'Library',
-    ),
-    _NavItem(
-      icon: HugeIcons.strokeRoundedUser,
-      label: 'Account',
-    ),
+    _NavItem(icon: HugeIcons.strokeRoundedLibrary, label: 'Library'),
+    _NavItem(icon: HugeIcons.strokeRoundedCalendar01, label: 'Calendar'),
+    _NavItem(icon: HugeIcons.strokeRoundedUser, label: 'Account'),
   ];
 
   final List<Widget> _screens = [
     const HomeScreen(),
+    const GameplanScreen(),
     const ChatbotScreen(),
     const LibraryScreen(),
+    const CalendarScreen(),
     const SettingsScreen(),
   ];
 
@@ -61,12 +58,13 @@ class _AppShellState extends State<AppShell>
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
     );
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0.02, 0),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
-    );
+    _slideAnimation =
+        Tween<Offset>(begin: const Offset(0.02, 0), end: Offset.zero).animate(
+          CurvedAnimation(
+            parent: _animationController,
+            curve: Curves.easeOutCubic,
+          ),
+        );
     _animationController.forward();
   }
 
@@ -83,12 +81,16 @@ class _AppShellState extends State<AppShell>
         setState(() => _selectedIndex = index);
         // Update slide direction based on navigation direction
         final goingDown = index > _previousIndex;
-        _slideAnimation = Tween<Offset>(
-          begin: Offset(0, goingDown ? 0.02 : -0.02),
-          end: Offset.zero,
-        ).animate(
-          CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
-        );
+        _slideAnimation =
+            Tween<Offset>(
+              begin: Offset(0, goingDown ? 0.02 : -0.02),
+              end: Offset.zero,
+            ).animate(
+              CurvedAnimation(
+                parent: _animationController,
+                curve: Curves.easeOutCubic,
+              ),
+            );
         _animationController.forward();
       });
     }
@@ -131,9 +133,7 @@ class _AppShellState extends State<AppShell>
       padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        border: Border(
-          right: BorderSide(color: borderColor, width: 1),
-        ),
+        border: Border(right: BorderSide(color: borderColor, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,11 +243,7 @@ class _AppShellState extends State<AppShell>
                     colorFilter: ColorFilter.mode(textColor, BlendMode.srcIn),
                   )
                 else
-                  HugeIcon(
-                    icon: item.icon,
-                    color: textColor,
-                    size: 20,
-                  ),
+                  HugeIcon(icon: item.icon, color: textColor, size: 20),
                 const SizedBox(width: 12),
                 Text(
                   item.label,
@@ -270,9 +266,5 @@ class _NavItem {
   final String label;
   final bool isMark;
 
-  _NavItem({
-    required this.icon,
-    required this.label,
-    this.isMark = false,
-  });
+  _NavItem({required this.icon, required this.label, this.isMark = false});
 }
